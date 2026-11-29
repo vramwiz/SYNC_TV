@@ -17,10 +17,12 @@ type
   TRequiredVersion = function: Cardinal; cdecl;
   TItemList = array[0..99] of Pointer;
   PItemList = ^TItemList;
+  PSelectChoice = ^TFILTER_ITEM_SELECT_ITEM;
   TFrame = record
     Width, Height: Integer;
     Pixels: TArray<TPIXEL_RGBA>;
     function Center: TPIXEL_RGBA;
+    function AtOffset(X,Y: Integer): TPIXEL_RGBA;
     function Digest: string;
   end;
 
@@ -41,7 +43,12 @@ end;
 
 function TFrame.Center: TPIXEL_RGBA;
 begin
-  Result := Pixels[(Height div 2)*Width+Width div 2];
+  Result := AtOffset(0,0);
+end;
+
+function TFrame.AtOffset(X,Y: Integer): TPIXEL_RGBA;
+begin
+  Result := Pixels[(Height div 2+Y)*Width+Width div 2+X];
 end;
 
 function TFrame.Digest: string;
@@ -63,7 +70,7 @@ begin
   Move(Buffer^,Output.Pixels[0],Length(Output.Pixels)*SizeOf(TPIXEL_RGBA));
 end;
 
-function Track(const Name: string): PFILTER_ITEM_TRACK;
+function FindItem(const ItemType,Name: string): Pointer;
 var
   Index: Integer;
   Item: PFILTER_ITEM_TRACK;
@@ -72,23 +79,27 @@ begin
   begin
     Item := PItemList(Table^.Items)^[Index];
     if Item=nil then Break;
-    if (string(Item^.ItemType)='track') and (string(Item^.Name)=Name) then Exit(Item);
+    if (string(Item^.ItemType)=ItemType) and (string(Item^.Name)=Name) then Exit(Item);
   end;
-  raise Exception.Create('Missing track '+Name);
+  Result := nil;
 end;
 
-function CheckBox(const Name: string): PFILTER_ITEM_CHECK;
-var
-  Index: Integer;
-  Item: PFILTER_ITEM_CHECK;
+function Track(const Name: string): PFILTER_ITEM_TRACK;
 begin
-  for Index := 0 to 99 do
-  begin
-    Item := PItemList(Table^.Items)^[Index];
-    if Item=nil then Break;
-    if (string(Item^.ItemType)='check') and (string(Item^.Name)=Name) then Exit(Item);
-  end;
-  raise Exception.Create('Missing checkbox '+Name);
+  Result := FindItem('track',Name);
+  Require(Result<>nil,'Missing track '+Name);
+end;
+
+function BodySelector: PFILTER_ITEM_SELECT;
+begin
+  Result := FindItem('select','テレビ本体描画');
+  Require(Result<>nil,'Missing body selector');
+end;
+
+function BodyColor: PFILTER_ITEM_COLOR;
+begin
+  Result := FindItem('color','本体色');
+  Require(Result<>nil,'Missing body color');
 end;
 
 function ChannelAt(Frame: Integer): Integer;
@@ -214,36 +225,185 @@ begin
   Require(EndFrame.Digest=Render(0,35).Digest,'Game channel powers off');
 end;
 
+procedure CheckAmbient(const PreviewDir: string);
+const
+  Levels: array[0..2] of Integer = (0,50,100);
+var
+  Index: Integer;
+  OnFrame, OffFrame, Other: TFrame;
+  Lit, Black, Edge: array[0..2] of TPIXEL_RGBA;
+  Far, Reflection, GameEdge: TPIXEL_RGBA;
+begin
+  for Index := Low(Levels) to High(Levels) do
+  begin
+    Track('周囲の明るさ')^.Value := Levels[Index];
+    OnFrame := Render(2,86);
+    OffFrame := Render(0,86);
+    Require((OnFrame.Width=1056) and (OnFrame.Height=594) and
+      (OffFrame.Width=OnFrame.Width) and (OffFrame.Height=OnFrame.Height),
+      'Ambient and power must not change the 16:9 output size');
+    Lit[Index] := OnFrame.Center;
+    Black[Index] := OffFrame.Center;
+    Edge[Index] := OnFrame.AtOffset(-486,0);
+    Require((Lit[Index].A=255) and (Black[Index].A=255) and
+      (OffFrame.AtOffset(-486,0).A=0),'Screen stays opaque and a powered-off TV emits no glow');
+    if Index=0 then
+    begin
+      Far := OnFrame.AtOffset(-500,0);
+      Require((Far.A>0) and (Far.A<Edge[Index].A) and (OnFrame.AtOffset(-510,0).A=0),
+        'Spill fades out inside the fixed padding');
+      Other := Render(28,86);
+      GameEdge := Other.AtOffset(-486,0);
+      Require((GameEdge.A>0) and ((GameEdge.R<>Edge[Index].R) or
+        (GameEdge.G<>Edge[Index].G) or (GameEdge.B<>Edge[Index].B)),
+        'Light spill follows channel color');
+    end;
+    if Index=High(Levels) then
+    begin
+      Reflection := OffFrame.AtOffset(0,-150);
+      Require(Reflection.R>Black[Index].R+18,'Bright-room reflection has a visible highlight');
+    end;
+    Writeln(Format('Ambient %3d: on %dx%d center RGB %d,%d,%d edge alpha %d; off center RGB %d,%d,%d',
+      [Levels[Index],OnFrame.Width,OnFrame.Height,Lit[Index].R,Lit[Index].G,Lit[Index].B,
+       Edge[Index].A,Black[Index].R,Black[Index].G,Black[Index].B]));
+    if PreviewDir<>'' then
+    begin
+      SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+Format('ambient-%d-on.bmp',[Levels[Index]]),OnFrame);
+      SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+Format('ambient-%d-off.bmp',[Levels[Index]]),OffFrame);
+    end;
+  end;
+  Require((Lit[0].G>Lit[2].G+20) and (Lit[0].G>Lit[1].G) and (Lit[1].G>Lit[2].G),
+    'Bright-room glare reduces program contrast');
+  Require((Black[0].R<=3) and (Black[1].R>Black[0].R) and (Black[2].R>Black[1].R),
+    'Off-screen black level follows room light');
+  Require((Edge[0].A>40) and (Edge[1].A>15) and (Edge[0].A>Edge[1].A) and (Edge[2].A=0),
+    'Colored glow remains visible at medium ambient and vanishes in a bright room');
+  Track('周囲の明るさ')^.Value := 50;
+end;
+
+procedure CheckCabinets(const PreviewDir: string);
+const
+  Choices: array[0..5] of string = ('なし','昭和後期','平成初期','平成中期','平成後期','令和');
+  ChoiceValues: array[0..5] of Integer = (0,5,4,3,2,1);
+  Samples: array[0..5] of Cardinal = ($4E5258,$4E5258,$ADB4BC,$7FA292,$664D77,$986242);
+  LampX: array[1..5] of Integer = (462,462,437,455,564);
+  LampY: array[1..5] of Integer = (275,304,417,399,259);
+var
+  Choice, PriorWidth, PriorHeight: Integer;
+  Item: PSelectChoice;
+  Tint: PFILTER_ITEM_COLOR;
+  SavedColor: TFILTER_ITEM_COLOR;
+  RedFrame, BlueFrame, OffFrame, SampleFrame, NoBody, Bars: TFrame;
+  Red, Blue, Lit, RedLamp, BlueLamp, OffLamp, Upper, Lower: TPIXEL_RGBA;
+
+  procedure SetColor(Value: Cardinal);
+  begin
+    Tint^.R := Byte(Value shr 16);
+    Tint^.G := Byte(Value shr 8);
+    Tint^.B := Byte(Value);
+  end;
+
+begin
+  Item := PSelectChoice(BodySelector^.List);
+  Tint := BodyColor;
+  Require((NativeUInt(@BodySelector^.List)-NativeUInt(BodySelector)=24) and
+    (NativeUInt(@Tint^.B)-NativeUInt(Tint)=16) and (SizeOf(TFILTER_ITEM_SELECT_ITEM)=16),
+    'Win64 selector and color ABI');
+  Require(FindItem('check','テレビ本体描画')=nil,'Only the selector is registered for the body');
+  SavedColor := Tint^;
+  Require((Tint^.R=$4E) and (Tint^.G=$52) and (Tint^.B=$58),'Incorrect body color default');
+  Track('周囲の明るさ')^.Value := 0;
+  PriorWidth := 0;
+  PriorHeight := 0;
+  for Choice := Low(Choices) to High(Choices) do
+  begin
+    Require((string(Item[Choice].Name)=Choices[Choice]) and (Item[Choice].Value=ChoiceValues[Choice]),
+      'Body choices must be in chronological order with stable values');
+    BodySelector^.Value := Choice;
+    SetColor($E03830);
+    RedFrame := Render(28,86);
+    SetColor($2850DF);
+    BlueFrame := Render(28,86);
+    if Choice=0 then
+    begin
+      NoBody := RedFrame;
+      Require(RedFrame.Digest=BlueFrame.Digest,'Body color has no effect with no body');
+    end
+    else
+    begin
+      Red := RedFrame.AtOffset(-485,0);
+      Blue := BlueFrame.AtOffset(-485,0);
+      Require(((RedFrame.Width>PriorWidth) or (RedFrame.Height>PriorHeight)) and
+        (RedFrame.Width=BlueFrame.Width) and
+        (RedFrame.Height=BlueFrame.Height) and (Red.A=255) and (Blue.A=255) and
+        (Red.R>Red.B) and (Blue.B>Blue.R),'Each body has its own shape and accepts RGB tint');
+      Lit := RedFrame.Center;
+      Require((Lit.R=BlueFrame.Center.R) and (Lit.G=BlueFrame.Center.G) and
+        (Lit.B=BlueFrame.Center.B),'Chassis color preserves the program color');
+      if Choice<3 then
+        Require((Lit.R=NoBody.Center.R) and (Lit.G=NoBody.Center.G) and
+          (Lit.B=NoBody.Center.B),'LCD preserves native program sampling');
+      OffFrame := Render(0,86);
+      Require((OffFrame.Width=RedFrame.Width) and (OffFrame.Height=RedFrame.Height),
+        'Chassis dimensions stay fixed when powered off');
+      RedLamp := RedFrame.AtOffset(LampX[Choice],LampY[Choice]);
+      BlueLamp := BlueFrame.AtOffset(LampX[Choice],LampY[Choice]);
+      OffLamp := OffFrame.AtOffset(LampX[Choice],LampY[Choice]);
+      Require((RedLamp.G>RedLamp.R) and (BlueLamp.G>BlueLamp.R) and (OffLamp.R>OffLamp.G),
+        'Power indicator follows the power state across chassis colors');
+      if Choice>=3 then
+      begin
+        Bars := Render(2,86);
+        Upper := Bars.AtOffset(0,-359);
+        Lower := Bars.AtOffset(0,359);
+        Require((Upper.A=255) and (Upper.G>120) and (Lower.A=255) and (Lower.B>=30),
+          'The program fills the 4:3 tube to both vertical edges');
+        Upper := Bars.AtOffset(-479,0);
+        Lower := Bars.AtOffset(479,0);
+        Require((Upper.A=255) and (Upper.R>150) and (Lower.A=255) and (Lower.B>100),
+          'The 4:3 tube preserves both horizontal edges of the program');
+      end;
+    end;
+    PriorWidth := RedFrame.Width;
+    PriorHeight := RedFrame.Height;
+    if PreviewDir<>'' then
+    begin
+      Track('周囲の明るさ')^.Value := 55;
+      SetColor(Samples[Choice]);
+      SampleFrame := Render(24,86);
+      SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+Format('cabinet-%d.bmp',[Choice]),SampleFrame);
+      Track('周囲の明るさ')^.Value := 0;
+    end;
+  end;
+  Require(Item[Length(Choices)].Name=nil,'Cabinet selector is nil-terminated');
+  BodySelector^.Value := High(Integer);
+  Require(Render(28,86).Digest=NoBody.Digest,'Unknown body choices fall back to none');
+  BodySelector^.Value := 0;
+  Tint^ := SavedColor;
+  Track('周囲の明るさ')^.Value := 50;
+end;
+
 procedure CheckGeometry(const PreviewDir: string);
 var
-  Image, Dark, Bright, OffDark, OffBright, Body, Warp, Invalid: TFrame;
-  P: TPIXEL_RGBA;
+  Image, Body, BrightBody, Warp, Invalid: TFrame;
 begin
   Track('周囲の明るさ')^.Value := 100;
   Image := Render(10,67);
-  Require((Image.Width=960) and (Image.Height=540),'Default 16:9 dimensions');
-  Require(Image.Center.A=255,'Default screen must be opaque');
+  Require((Image.AtOffset(-480,0).A=255) and (Image.AtOffset(479,0).A=255) and
+    (Image.AtOffset(-481,0).A=0) and (Image.AtOffset(480,0).A=0) and
+    (Image.AtOffset(0,-270).A=255) and (Image.AtOffset(0,269).A=255) and
+    (Image.AtOffset(0,-271).A=0) and (Image.AtOffset(0,270).A=0),'Native 960x540 screen');
   Track('角丸')^.Value := 75;
   Image := Render(10,67);
-  Require(Image.Pixels[0].A=0,'Rounded corner is transparent');
-  Track('縦横比')^.Value := 43.75;
-  Image := Render(10,67);
-  Require((Image.Width=540) and (Image.Height=960),'Portrait 9:16 dimensions');
-  Track('縦横比')^.Value := -75;
-  Image := Render(10,67);
-  Require((Image.Width=960) and (Image.Height=240),'Wide 4:1 dimensions');
-  Track('縦横比')^.Value := -43.75;
-  Bright := Render(10,67);
-  OffBright := Render(0,67);
+  Require(Image.AtOffset(-478,-268).A=0,'Rounded screen corner is transparent');
+  BodySelector^.Value := 1;
+  BrightBody := Render(10,67);
   Track('周囲の明るさ')^.Value := 0;
-  Dark := Render(10,67);
-  OffDark := Render(0,67);
-  P := Dark.Pixels[(Dark.Height div 2)*Dark.Width+12];
-  Require((Dark.Width>Bright.Width) and (P.A>0) and (P.A<128),'Dark-room colored light spill');
-  Require((OffBright.Center.B>OffDark.Center.B) and (OffDark.Center.A=255),'Powered-off reflections');
-  CheckBox('テレビ本体描画')^.Value := 1;
   Body := Render(10,67);
-  Require((Body.Height>Dark.Height) and (Body.Width>Dark.Width),'Body includes bezel and stand');
+  Require((Body.Height>Image.Height) and (Body.Width=BrightBody.Width) and
+    (Body.Height=BrightBody.Height) and (Body.AtOffset(-483,0).A=255) and
+    (Body.AtOffset(0,303).A=255),'Body has fixed dimensions including bezel and stand');
+  Require(BrightBody.AtOffset(-483,0).R>Body.AtOffset(-483,0).R,'Ambient light highlights bezel');
   Track('左上Y')^.Value := 115;
   Track('左下Y')^.Value := -68;
   Track('右上X')^.Value := 47;
@@ -259,7 +419,7 @@ begin
   Require(Invalid.Digest=Body.Digest,'Degenerate corners must leave the image intact');
   Track('左上X')^.Value := 0;
   Track('右上X')^.Value := 0;
-  CheckBox('テレビ本体描画')^.Value := 0;
+  BodySelector^.Value := 0;
   Track('角丸')^.Value := 0;
   Track('周囲の明るさ')^.Value := 50;
 end;
@@ -353,18 +513,16 @@ begin
     Require(Render(Channel,1000000000).Center.A=255,'Game fails at the upper time bound');
   Scene.Rate := 30;
   Track('角丸')^.Value := 75;
-  Track('縦横比')^.Value := -75;
   Track('周囲の明るさ')^.Value := 100;
   Original := Render(28,86);
-  Require((Original.Width=960) and (Original.Height=240) and (Original.Pixels[0].A=0),
-    'Game video follows TV aspect and rounded corners');
+  Require((Original.Width=1056) and (Original.Height=594) and (Original.AtOffset(-478,-268).A=0),
+    'Game video uses the native TV screen and rounded corners');
   Track('左上Y')^.Value := 75;
   Warped := Render(28,86);
   Require((Warped.Digest<>Original.Digest) and (Warped.Pixels[0].A=0),
     'Game video follows corner correction');
   Track('左上Y')^.Value := 0;
   Track('角丸')^.Value := 0;
-  Track('縦横比')^.Value := -43.75;
   Track('周囲の明るさ')^.Value := 50;
 end;
 
@@ -397,8 +555,9 @@ begin
     Require((string(Table^.Name)='テレビ演出') and (string(Table^.Label_)='SYNC'),'Registration name');
     Require((Table^.Flag=21) and not Assigned(Table^.Func_Proc_Audio),'Media object without audio');
     Require((Track('チャンネル')^.Value=10) and (Track('チャンネル')^.Step=1)
-      and (Track('縦横比')^.Value=-43.75) and (Track('周囲の明るさ')^.Value=50)
-      and (CheckBox('テレビ本体描画')^.Value=0),'Incorrect initial values');
+      and (Track('周囲の明るさ')^.Value=50)
+      and (BodySelector^.Value=0),'Incorrect initial values');
+    Require(FindItem('track','縦横比')=nil,'Aspect ratio belongs to AviUtl2 standard drawing');
     Require((NativeUInt(@Obj.EffectHandle)-NativeUInt(@Obj)=112) and
       (NativeUInt(@@Edit.GetEffectTrackValue)-NativeUInt(@Edit)=472),'Win64 SDK offsets');
     Scene.Width := 1920;
@@ -417,7 +576,9 @@ begin
     Require(Video.UserData<>nil,'Cannot create TV instance');
     try
       CheckPrograms(PreviewDir);
+      CheckAmbient(PreviewDir);
       CheckGeometry(PreviewDir);
+      CheckCabinets(PreviewDir);
       CheckGameFrames;
       Video.Edit := @Edit;
       CheckTimeline;

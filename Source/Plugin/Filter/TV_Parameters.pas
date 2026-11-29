@@ -22,13 +22,20 @@ uses
 const
   CHANNEL_ITEM = 'チャンネル';
   MAX_CHANNEL = 999;
+  BODY_NAMES: array[TTVBodyStyle] of PWideChar =
+    ('なし','令和','平成後期','平成中期','平成初期','昭和後期');
+  // 表示順と保存に使う識別値を分ける。
+  BODY_ORDER: array[0..Ord(High(TTVBodyStyle))] of TTVBodyStyle =
+    (tbsNone,tbsWoodCRT,tbsRoundedCRT,tbsFlatCRT,tbsEarlyLCD,tbsSlimLCD);
   CORNER_X: array[0..3] of PWideChar = ('左上X','右上X','右下X','左下X');
   CORNER_Y: array[0..3] of PWideChar = ('左上Y','右上Y','右下Y','左下Y');
 
 var
-  Main, Appearance, Shape: TFILTER_ITEM_GROUP;
-  ChannelTrack, Aspect, CornerRadius, Ambient: TFILTER_ITEM_TRACK;
-  Body: TFILTER_ITEM_CHECK;
+  Main, Shape: TFILTER_ITEM_GROUP;
+  ChannelTrack, CornerRadius, Ambient: TFILTER_ITEM_TRACK;
+  Body: TFILTER_ITEM_SELECT;
+  BodyOptions: array[0..Ord(High(TTVBodyStyle))+1] of TFILTER_ITEM_SELECT_ITEM;
+  BodyColor: TFILTER_ITEM_COLOR;
   CornerX, CornerY: array[0..3] of TFILTER_ITEM_TRACK;
 
 function Limited(Value, Low, High, DefaultValue: Double): Double;
@@ -45,15 +52,21 @@ end;
 procedure RegisterTVParameters;
 var
   Index: Integer;
+  Style: TTVBodyStyle;
 begin
+  for Index := Low(BODY_ORDER) to High(BODY_ORDER) do
+  begin
+    Style := BODY_ORDER[Index];
+    BodyOptions[Index].Name := BODY_NAMES[Style];
+    BodyOptions[Index].Value := Ord(Style);
+  end;
+  BodyOptions[High(BodyOptions)] := Default(TFILTER_ITEM_SELECT_ITEM);
   AddGroup(Main,'テレビ設定',1);
   AddTrack(ChannelTrack,CHANNEL_ITEM,10,0,MAX_CHANNEL,1);
-  AddCheck(Body,'テレビ本体描画',0);
+  AddSelect(Body,'テレビ本体描画',Ord(tbsNone),@BodyOptions[0]);
+  AddColor(BodyColor,'本体色',$58,$52,$4E);
   AddTrack(CornerRadius,'角丸',0,0,480,0.01);
   AddTrack(Ambient,'周囲の明るさ',50,0,100,0.01);
-
-  AddGroup(Appearance,'画面形状',1);
-  AddTrack(Aspect,'縦横比',-43.75,-95,95,0.001);
 
   AddGroup(Shape,'四隅補正',0);
   for Index := 0 to High(CornerX) do
@@ -68,8 +81,10 @@ var
   Index: Integer;
 begin
   Result.Channel := ChannelNumber(ChannelTrack.Value);
-  Result.Body := Body.Value<>0;
-  Result.Aspect := Limited(Aspect.Value,-95,95,-43.75);
+  Result.Body := tbsNone;
+  if (Body.Value>=Ord(Low(TTVBodyStyle))) and (Body.Value<=Ord(High(TTVBodyStyle))) then
+    Result.Body := TTVBodyStyle(Body.Value);
+  Result.BodyColor := (Cardinal(BodyColor.R) shl 16) or (Cardinal(BodyColor.G) shl 8) or BodyColor.B;
   Result.CornerRadius := Limited(CornerRadius.Value,0,480,0);
   Result.Ambient := Limited(Ambient.Value,0,100,50);
   for Index := 0 to High(Result.Corners) do
