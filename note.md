@@ -94,7 +94,7 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 
 ### 2026-11-24 正式版 v1.0.0
 
-- AUF2の表示とカタログをv1.0.0に揃え、READMEに番組例とインストール・アンインストール手順を記載した。ZIPに実行用フォルダーと対応ソースを収録し、GPLおよびSDK由来部分のMITライセンスを同梱した。
+- AUF2の表示とカタログをv1.0.0に揃え、READMEに番組例とインストール・アンインストール手順を記載した。ZIPに実行用フォルダーと対応ソースを収録し、GPLライセンスを同梱した。
 - カタログの配布元は `vramwiz/SYNC_TV` を想定した。インストールは `{tmp}/SYNC_TV` を `{pluginsDir}/SYNC_TV` にコピーし、アンインストールは同じフォルダーへの1件の `delete` とした。隔離環境で隣接プラグインと展開済みソースを残して対象フォルダーだけ削除できた。バッチはプラグイン親フォルダーを削除しようとする設定を拒否した。[カタログ v0.3.3 のフォルダー削除処理](https://github.com/Neosku/aviutl2-catalog/blob/v0.3.3/src/utils/installer/fs-ops.ts)
 - Win64 Debug / Release は警告0・エラー0。配置済みReleaseとZIP内のAUF2が一致し、両構成とZIP内の対応ソースから再ビルドした版の描画フレームも一致した。
 - ZIP SHA-256 `CBA651C05A47088064E335B34DE147F5A348522F46D0D9FB36209EDBB5AC228D`。AUF2 XXH3-128 `ba17fe77e613f095ef18a7f6b8d627a1`。

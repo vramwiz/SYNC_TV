@@ -63,6 +63,6 @@ AviUtl ExEdit2 のテレビ画面に、ニュース・天気予報・スポー�
 
 Copyright (c) 2026 VRAMの魔術師
 
-本プラグインは GNU General Public License v3.0 のみ（GPL-3.0-only）で配布します。詳細は [LICENSE](LICENSE) をご覧ください。AviUtl ExEdit2 Plugin SDK 由来の型定義は MIT ライセンスです。 [第三者ライセンスと継承元](THIRD_PARTY_NOTICES.md)
+本プラグインは GNU General Public License v3.0 のみ（GPL-3.0-only）で配布します。詳細は [LICENSE](LICENSE) をご覧ください。 [ライセンスと継承元](COMPONENT_NOTICES.md)
 
 配布ZIPに同梱する `SYNC_TV-source` に、このバージョンの対応ソースコードとビルドに使う Delphi プロジェクトを収録しています。

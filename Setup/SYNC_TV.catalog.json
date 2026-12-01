@@ -19,17 +19,6 @@
                                                 }
                                             ],
                              "licenseBody":  null
-                         },
-                         {
-                             "type":  "MIT",
-                             "isCustom":  false,
-                             "copyrights":  [
-                                                {
-                                                    "years":  "2025",
-                                                    "holder":  "Kenkun"
-                                                }
-                                            ],
-                             "licenseBody":  null
                          }
                      ],
         "tags":  [
