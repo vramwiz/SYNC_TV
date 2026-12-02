@@ -14,7 +14,7 @@ if (-not $ReleaseDirectory) {
 }
 $pluginPath = Join-Path $ReleaseDirectory $pluginName
 if (-not (Test-Path -LiteralPath $pluginPath -PathType Leaf)) {
-    throw "Release plugin not found: $pluginPath. Build Win64 Release first."
+    throw "Release plugin not found: $pluginPath"
 }
 if (-not $XxhsumPath) {
     $XxhsumPath = Join-Path $projectDir 'Win64\Dependencies\xxHash-0.8.4\xxhsum.exe'
@@ -109,7 +109,7 @@ try {
     }
 
     $shared = @('README.md', 'LICENSE', 'COMPONENT_NOTICES.md',
-        'Sample/TV_Programs.png', 'Sample/TV_Games.png')
+        'Sample/TV_Programs.png', 'Sample/TV_Games.png', 'Sample/TV_Seasons.png')
     $archiveFiles = [ordered]@{}
     $archiveFiles["$packageName/$pluginName"] = $tempPlugin
     $sourcePackage = "$packageName-source"

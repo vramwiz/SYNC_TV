@@ -2,7 +2,7 @@
 
 // Copyright (c) 2026 VRAMの魔術師
 // SPDX-License-Identifier: GPL-3.0-only
-// 野球とサッカーの競技場、選手とボール、得点表示を時刻から描画する。
+// 野球・サッカー・マラソン中継の競技風景、選手、テロップを描画する。
 
 interface
 
@@ -10,11 +10,14 @@ uses TV_Canvas;
 
 procedure DrawBaseball(Canvas: TTVCanvas; Time: Double);
 procedure DrawFootball(Canvas: TTVCanvas; Time: Double);
+// Phase は周期内の位置（0以上1未満）。横から追う映像と中継テロップを描く。
+// Canvas の描画フレームと資源の所有権は呼び出し元にある。
+procedure DrawMarathon(Canvas: TTVCanvas; Phase: Double);
 
 implementation
 
 uses
-  System.Math, System.SysUtils, System.Types, TV_Timeline, TV_Artwork;
+  System.Math, System.SysUtils, System.Types, TV_Timeline, TV_Artwork, TV_SeasonArt;
 
 type
   TFieldCamera = record
@@ -712,6 +715,151 @@ begin
     else
       Canvas.LabelText('灯浜',298,458,360,18,$FFD1D4,True,2);
   end;
+end;
+
+procedure DrawRoadside(Canvas: TTVCanvas; Phase: Double);
+const
+  RailSpacing = 96;
+  CrowdColors: array[0..3] of TTVColor = ($A89787,$635D67,$8D985F,$8E6D74);
+var
+  Index,Person: Integer;
+  X,Y,Drift,Height,Wave: Single;
+begin
+  Canvas.Shade(0,0,960,540,$839FAB,$DDD6BE);
+  DrawCloud(Canvas,228+24*SeasonWave(Phase),98,1.5,$F1E7D4);
+  DrawCloud(Canvas,715+29*SeasonWave(Phase+0.3),82,1.75,$ECE4D0);
+  Canvas.Path([M,0,256,L,138,177,L,263,232,L,404,171,L,568,227,L,711,174,L,840,204,
+    L,960,185,L,960,304,L,0,304,Z],$899D8B,'marathon hills');
+  Canvas.Shade(0,245,960,113,$A5AB8E,$7E8C80);
+  Drift := RailSpacing*TVCycle(Phase*15,1);
+  // 左右の画面外にも柵を描き、1区画ずれた境界でも同じ模様をつなげる。
+  for Index := -1 to 11 do
+  begin
+    X := Index*RailSpacing-Drift;
+    Canvas.Ellipse(X+42,250,31,20,$647D72,0.78);
+    for Person := 0 to 3 do
+    begin
+      Y := 271-7*(Person mod 3);
+      Height := 13+4*(Person mod 2);
+      Canvas.Ellipse(X+14+Person*22,Y-11,5.8,7,$C5A088);
+      Canvas.RoundRect(X+7+Person*22,Y-7,14,Height,4,CrowdColors[Person]);
+      Wave := 4*SeasonWave(Phase+Person/3,3);
+      Canvas.Line(X+18+Person*22,Y-2,X+23+Person*22,Y-5-Wave,3.2,CrowdColors[Person]);
+    end;
+    Canvas.Line(X+4,287,X+4,324,3.5,$586C6B);
+  end;
+  Canvas.Fill(0,284,960,5,$C2C8B8);
+  Canvas.Fill(0,312,960,3,$9BA89B);
+  Canvas.Fill(0,321,960,8,$C2B69F);
+  Canvas.Shade(0,329,960,211,$777C7F,$545C63);
+  // 手前の路面は、先頭の走者が接地中に足を送る速さに合わせる。
+  Drift := RailSpacing*TVCycle(Phase*44,1);
+  for Index := -1 to 11 do
+  begin
+    X := Index*RailSpacing-Drift;
+    Canvas.Line(X+26,375,X+48,375,1,$A9A8A1,0.36);
+    Canvas.Line(X+59,403,X+81,403,1.3,$A9A8A1,0.38);
+    Canvas.Line(X,463,X+48,463,3.5,$D5CEC0,0.68);
+    Canvas.Line(X+6,497,X+64,497,1.6,$A9A8A1,0.31);
+  end;
+end;
+
+procedure DrawRoadRunner(Canvas: TTVCanvas; X,Y,Scale: Single; Stride: Double;
+  Jersey,Skin: TTVColor; Bib: Integer);
+var
+  JerseyShade, JerseyLight, SkinShade: TTVColor;
+  BodyY: Single;
+
+  procedure DrawLeg(HipX: Single; Cycle: Double; Color: TTVColor);
+  const
+    Stance = 0.42;
+    LandingX = 19;
+    PushOffX = -30;
+    HipY = -50;
+    LegSegment = 29.5;
+  var
+    Position, Travel: Double;
+    Lift, FootX, FootY, DX, DY, Distance, Bend, KneeX, KneeY: Single;
+  begin
+    Position := TVCycle(Cycle,1);
+    // 接地中は地面とともに左へ送り、蹴り出した足を空中で右前方へ戻す。
+    if Position<Stance then
+    begin
+      Travel := Position/Stance;
+      FootX := HipX+TVLerp(LandingX,PushOffX,Travel);
+      Lift := 0;
+    end
+    else
+    begin
+      Travel := (Position-Stance)/(1-Stance);
+      FootX := HipX+TVLerp(PushOffX,LandingX,TVSmooth(Travel));
+      Lift := 23*Sin(Pi*Travel);
+    end;
+    // 胴の上下動を相殺して、接地中の靴底を同じ高さに保つ。
+    FootY := -Lift-BodyY;
+    DX := FootX-HipX;
+    DY := FootY-4-HipY;
+    Distance := Hypot(DX,DY);
+    // ひざを股関節と足首から等距離の前方へ置き、腿とすねの長さを揃える。
+    Bend := Sqrt(Max(0,Sqr(LegSegment)-Sqr(Distance/2)));
+    KneeX := HipX+DX/2+DY*Bend/Distance;
+    KneeY := HipY+DY/2-DX*Bend/Distance;
+    Canvas.Stroke([M,HipX,HipY,L,KneeX,KneeY,L,FootX,FootY-4],Color,8.5);
+    Canvas.Line(HipX,HipY,TVLerp(HipX,KneeX,0.45),TVLerp(HipY,KneeY,0.45),14,JerseyShade);
+    Canvas.Line(FootX-4,FootY-1,FootX+11,FootY-1,5.5,$E3D9C8);
+    Canvas.Line(FootX-4,FootY+2,FootX+11,FootY+2,2,$4E505C);
+  end;
+
+  procedure DrawArm(XOrigin: Single; Cycle: Double; Color: TTVColor);
+  var
+    Swing, ElbowX, ElbowY, HandX, HandY: Single;
+  begin
+    Swing := SeasonWave(Cycle+0.25);
+    ElbowX := XOrigin-11+13*Swing;
+    ElbowY := -66-4*Swing;
+    HandX := ElbowX+21+5*Swing;
+    HandY := ElbowY-10-7*Swing;
+    Canvas.Stroke([M,XOrigin,-93,L,ElbowX,ElbowY,L,HandX,HandY],Color,7.6);
+    Canvas.Ellipse(HandX,HandY,4.5,4,Color);
+  end;
+
+begin
+  JerseyShade := TVColorMix(Jersey,$252937,0.68);
+  JerseyLight := TVColorMix(Jersey,$F3D6BA,0.28);
+  SkinShade := TVColorMix(Skin,$5A464D,0.36);
+  Canvas.Ellipse(X-2*Scale,Y+2,36*Scale,5.5*Scale,$2E3640,0.40);
+  BodyY := -3*Sqr(SeasonWave(Stride-0.21));
+  Canvas.Transform(X,Y+Scale*BodyY,Scale);
+  DrawLeg(-8,Stride+0.5,SkinShade);
+  DrawArm(16,Stride,SkinShade);
+  DrawLeg(2,Stride,Skin);
+  Canvas.ShadePath([M,-10,-96,C,-3,-106,19,-110,27,-94,L,8,-52,L,-18,-51,Z],
+    JerseyLight,Jersey,-106,-51,'marathon jersey');
+  Canvas.Path([M,-16,-61,L,9,-62,L,12,-48,L,-16,-43,Z],JerseyShade,'marathon shorts');
+  Canvas.RoundRect(5,-88,17,19,1.5,$EEE5D9);
+  Canvas.LabelText(IntToStr(Bib),6,-87,15,10,$434556,True,2);
+  Canvas.Line(15,-92,23,-111,9,Skin);
+  Canvas.Ellipse(25,-115,13,17,Skin);
+  Canvas.Path([M,11,-116,C,7,-135,39,-140,39,-121,L,31,-125,L,21,-121,L,15,-113,Z],
+    $39343C,'marathon hair');
+  Canvas.Line(12,-123,38,-126,3,JerseyLight);
+  Canvas.Ellipse(33,-116,1.6,1.6,$43343C);
+  Canvas.Path([M,34,-117,L,41,-110,L,34,-108,Z],Skin,'marathon nose');
+  DrawArm(-7,Stride+0.5,Skin);
+  Canvas.Line(-9,-92,-9-4*SeasonWave(Stride+0.25),-86,8,Jersey);
+  Canvas.Transform(0,0);
+end;
+
+procedure DrawMarathon(Canvas: TTVCanvas; Phase: Double);
+begin
+  DrawRoadside(Canvas,Phase);
+  DrawRoadRunner(Canvas,799+17*SeasonWave(Phase+0.8),350,0.92,Phase*22+0.9,$7C819F,$CDA38D,57);
+  DrawRoadRunner(Canvas,228+12*SeasonWave(Phase+0.3),359,1.15,Phase*22+0.35,$758D70,$B68772,42);
+  DrawRoadRunner(Canvas,676+15*SeasonWave(Phase+0.7),372,1.26,Phase*23+0.12,$B19360,$DCAB91,16);
+  DrawRoadRunner(Canvas,361+18*SeasonWave(Phase+0.44),393,1.42,Phase*21+0.64,$68879B,$DBAB91,28);
+  DrawRoadRunner(Canvas,547+14*SeasonWave(Phase),405,1.63,Phase*22,$AC625C,$C9967D,12);
+  DrawLive(Canvas,'ロード中継',$E1AA8A);
+  DrawLowerThird(Canvas,'スポーツ中継','マラソン  ｜  ロードレース',$E3C29B,$294654);
 end;
 
 end.

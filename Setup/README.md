@@ -1,10 +1,10 @@
 # SYNC_TV の配布ZIP作成
 
-`make_release_zip.bat` はビルド済みの Win64 Release 版を梱包し、カタログの `XXH3_128` をZIPに入れたAUF2の値で更新します。
+`make_release_zip.bat` は Win64 Release 版の AUF2、対応ソース、ライセンス情報、サンプル画像を梱包し、カタログの `XXH3_128` をZIPに入れたAUF2の値で更新します。
 
 ## 準備と実行
 
-1. Delphi で `SYNC_TV.dproj` の Win64 Release をビルドします。AUF2の標準出力先は `C:\ProgramData\aviutl2\Plugin\SYNC_TV` です。
+1. 配布対象の `SYNC_TV.auf2` を用意します。バッチは標準で `C:\ProgramData\aviutl2\Plugin\SYNC_TV` を参照します。
 2. Windows x64 版の `xxhsum.exe` を `Win64\Dependencies\xxHash-0.8.4` か PATH 上に置きます。 [xxHash公式のWindows版](https://github.com/Cyan4973/xxHash/releases/download/v0.8.4/xxhsum_win64_v0_8_4.zip)
 3. プロジェクトのルートで次を実行します。
 
@@ -22,5 +22,5 @@ Setup\make_release_zip.bat -ReleaseDirectory "D:\Release\SYNC_TV" -XxhsumPath "D
 
 - `SYNC_TV.zip` の `SYNC_TV` フォルダーにAUF2、README、サンプル画像、GPLのライセンス情報を収録します。
 - 同じZIPの `SYNC_TV-source` フォルダーに対応ソースと Delphi プロジェクトを収録します。AviUtl2へ配置するのは `SYNC_TV` フォルダーです。
-- `SYNC_TV.catalog.json` の最新版は `v1.0.2` です。展開後の `{tmp}/SYNC_TV` を `{pluginsDir}/SYNC_TV` へ1回でコピーし、アンインストールも同じインストール先フォルダーを1件の `delete` で削除します。
+- `SYNC_TV.catalog.json` の最新版は `v1.0.3` です。展開後の `{tmp}/SYNC_TV` を `{pluginsDir}/SYNC_TV` へ1回でコピーし、アンインストールも同じインストール先フォルダーを1件の `delete` で削除します。
 - カタログの配布元には `vramwiz/SYNC_TV` の GitHub Releases を指定しています。公開するときはリリースのタグとカタログのバージョンを合わせ、実際の公開日に `release_date` を設定してください。

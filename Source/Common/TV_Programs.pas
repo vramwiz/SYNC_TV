@@ -2,13 +2,18 @@
 
 // Copyright (c) 2026 VRAMの魔術師
 // SPDX-License-Identifier: GPL-3.0-only
-// チャンネル番号から番組・ゲーム・特殊表示を選び、透過処理前の映像を生成する。
+// チャンネル番号から番組・ゲーム・季節中継・特殊表示を選び、透過処理前の映像を生成する。
 
 interface
 
 uses TV_Canvas;
 
-// TVの画面形状や電源の明るさに依存しない960×540の映像を描く。
+const
+  TV_FIRST_SEASON_CHANNEL = 31;
+  TV_MARATHON_CHANNEL = 51;
+
+// Time はオブジェクトの先頭からの秒数。Canvas の画素を960×540の番組映像で更新する。
+// 電源や画面形状は呼び出し元が合成する。Canvas と画素バッファの所有権は移さない。
 procedure DrawTVProgram(Canvas: TTVCanvas; Channel: Integer; Time: Double);
 
 implementation
@@ -16,7 +21,8 @@ implementation
 uses
   System.Math, System.SysUtils, TV_Timeline, TV_Artwork, TV_Studio, TV_Sports,
   TV_Entertainment, TV_GameArcade, TV_GameBattle, TV_GamePuzzle, TV_GameRacing,
-  TV_GameDungeon, TV_GameWorld;
+  TV_GameDungeon, TV_GameWorld, TV_SeasonArt, TV_SeasonSpring, TV_SeasonSummer,
+  TV_SeasonAutumnWinter;
 
 type
   TDrawProgram = procedure(Canvas: TTVCanvas; Time: Double);
@@ -28,6 +34,11 @@ const
   Games: array[21..30] of TDrawProgram = (DrawPlatformGame,DrawShooterGame,
     DrawFightingGame,DrawRacingGame,DrawRolePlayingGame,DrawFallingGame,DrawRhythmGame,
     DrawDungeonGame,DrawBreakoutGame,DrawWorldGame);
+  Seasons: array[TV_FIRST_SEASON_CHANNEL..TV_MARATHON_CHANNEL-1] of TDrawProgram = (DrawNewYear,DrawFirstSunrise,DrawSetsubun,
+    DrawValentine,DrawHinamatsuri,DrawGraduation,DrawCherryBlossoms,DrawKoinobori,
+    DrawRainySeason,DrawTanabata,DrawBeach,DrawFireworks,DrawSunflowerField,
+    DrawMoonViewing,DrawHalloween,DrawAutumnLeaves,DrawSnowScene,DrawChristmasTree,
+    DrawIllumination,DrawNewYearBell);
 
 procedure DrawStatic(Canvas: TTVCanvas; Time: Double);
 var
@@ -98,11 +109,14 @@ begin
       Programs[Channel](Canvas,Time)
     else if (Channel>=Low(Games)) and (Channel<=High(Games)) then
       Games[Channel](Canvas,Time)
+    else if (Channel>=Low(Seasons)) and (Channel<=High(Seasons)) then
+      Seasons[Channel](Canvas,TVCycle(Time,TV_BROADCAST_LOOP))
     else
       case Channel of
         0: Canvas.Clear($000000);
         2: DrawBars(Canvas);
         3: DrawNoSignal(Canvas,Time,False);
+        TV_MARATHON_CHANNEL: DrawMarathon(Canvas,TVCycle(Time,TV_BROADCAST_LOOP));
       else
         DrawNoSignal(Canvas,Time,True);
       end;

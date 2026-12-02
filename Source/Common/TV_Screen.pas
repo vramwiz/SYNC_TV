@@ -420,7 +420,7 @@ var
   Layout: TTVBodyLayout;
   PaddingX,PaddingY,X,Y,Row,Column,Count,FirstRow,LastRow: Integer;
   Radius,Ambient,Glow,GlowR,GlowG,GlowB,Emit,Black,Darkness,Falloff,HalfScreenHeight: Double;
-  XP,YP,Dist,OuterDist,Reflection,Alpha,Red,Green,Blue: Double;
+  GlassAmbient,XP,YP,Dist,OuterDist,Reflection,Alpha,Red,Green,Blue: Double;
   VerticalScale,SourceY,RowWeight,SourceR,SourceG,SourceB: Double;
   Source,Video,TopRow,BottomRow,NextVideo: PTVBGRAPixel;
   Target: PPIXEL_RGBA;
@@ -487,9 +487,13 @@ begin
   SetLength(FPanel,Width*Height);
   Target := @FPanel[0];
 
-  // 室内光の反射で黒レベルを持ち上げ、映像との明暗差を弱める。
-  Black := PanelBlack+22*Ambient;
-  Emit := Signal.Light*(1-0.29*Ambient);
+  // 季節番組とマラソンは点灯中の中間照度で黒浮きと反射を弱める。
+  // 消灯時と照度両端を同じ値に保ち、光量に応じて滑らかにつなぐ。
+  GlassAmbient := Ambient;
+  if (Signal.Channel>=TV_FIRST_SEASON_CHANNEL) and (Signal.Channel<=TV_MARATHON_CHANNEL) then
+    GlassAmbient := TVLerp(Ambient,Ambient*Ambient*Ambient,Signal.Light);
+  Black := PanelBlack+22*GlassAmbient;
+  Emit := Signal.Light*(1-0.29*GlassAmbient);
   for Y := 0 to Height-1 do
   begin
     YP := Y-Height*0.5+0.5;
@@ -527,11 +531,11 @@ begin
       end;
       if Dist<0.5 then
       begin
-        Reflection := Ambient*(16*Sqr(TVClamp((2.8-2.3*YP/HalfScreenHeight-XP/HalfScreenWidth)/5))+
+        Reflection := GlassAmbient*(16*Sqr(TVClamp((2.8-2.3*YP/HalfScreenHeight-XP/HalfScreenWidth)/5))+
           25*Sqr(TVClamp(1-Abs(XP/HalfScreenWidth+0.64*YP/HalfScreenHeight+0.36)/0.29)));
         Red := Black+Reflection;
-        Green := Black+Reflection+1.4*Ambient;
-        Blue := Black+Reflection+3.1*Ambient;
+        Green := Black+Reflection+1.4*GlassAmbient;
+        Blue := Black+Reflection+3.1*GlassAmbient;
         if TopRow<>nil then
         begin
           Video := TopRow+(X-PaddingX);

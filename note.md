@@ -99,6 +99,12 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 - Win64 Debug / Release は警告0・エラー0。配置済みReleaseとZIP内のAUF2が一致し、両構成とZIP内の対応ソースから再ビルドした版の描画フレームも一致した。
 - ZIP SHA-256 `CBA651C05A47088064E335B34DE147F5A348522F46D0D9FB36209EDBB5AC228D`。AUF2 XXH3-128 `ba17fe77e613f095ef18a7f6b8d627a1`。
 
+### 2026-12-02 v1.0.3
+
+- CH31～50に季節番組、CH51にマラソン中継を追加した。番組と時期の対応は README と仕様書に記載した。
+- 番組の動きはタイムライン時刻から12秒周期で再現する。中間照度でガラス反射と黒浮きを抑える。
+- 季節番組のサンプルとライセンス情報は README および配布ZIPに収録した。
+
 ## AviUtl2カタログ登録時の共通ルール
 
 1. **概要は35文字以内。** `Setup/*.catalog.json` の `summary` は、JSONのエスケープ表記ではなく実際の表示文字列を数える。機能の詳細や補足は概要に詰め込まず、説明・READMEに記載する。

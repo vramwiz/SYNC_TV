@@ -111,6 +111,7 @@ begin
     3: if Frame<120 then Result := 10 else Result := 2;
     4: if Frame<120 then Result := 10 else Result := 24;
     5: if Frame<120 then Result := 24 else Result := 0;
+    6: if Frame<120 then Result := 42 else Result := 51;
   else
     Result := 10;
   end;
@@ -223,6 +224,14 @@ begin
   Timeline := 0;
   Require(First.Digest=Render(24,20).Digest,'Game image persists at the start of power-off');
   Require(EndFrame.Digest=Render(0,35).Digest,'Game channel powers off');
+  Timeline := 6;
+  First := Render(51,20);
+  Require(LastLookup=119,'Seasonal to marathon switch uses channel history');
+  EndFrame := Render(51,35);
+  Require(Render(51,20).Digest=First.Digest,'Marathon channel switch rewind');
+  Timeline := 0;
+  Require(First.Digest=Render(0,20).Digest,'Marathon switch starts with a black screen');
+  Require(EndFrame.Digest=Render(51,35).Digest,'Marathon channel reaches full brightness');
 end;
 
 procedure CheckAmbient(const PreviewDir: string);
@@ -436,13 +445,13 @@ var
 begin
   Digests := TStringList.Create;
   try
-    for Channel := 0 to 30 do
+    for Channel := 0 to 51 do
     begin
       Near := Render(Channel,Frames[0]);
       for Index := 1 to High(Frames) do
       begin
         Later := Render(Channel,Frames[Index]);
-        if (Channel in [1,3..30]) then
+        if (Channel in [1,3..51]) then
           Require(Near.Digest<>Later.Digest,'Program has no motion '+IntToStr(Channel));
       end;
       Rewind := Render(Channel,Frames[0]);
@@ -461,7 +470,7 @@ begin
       end;
     end;
     Near := Render(999,1080131);
-    Require((Near.Center.A=255) and (Render(31,1080131).Digest=Near.Digest) and
+    Require((Near.Center.A=255) and (Render(52,1080131).Digest=Near.Digest) and
       (Render(4,1080131).Digest=Near.Digest),'Unassigned channel falls back safely');
     OriginalSession := Video.UserData;
     AdditionalSession := Table^.Func_Create(37);
@@ -526,6 +535,127 @@ begin
   Track('周囲の明るさ')^.Value := 50;
 end;
 
+procedure CheckImageOutput(const PreviewDir: string);
+const
+  Levels: array[0..2] of Integer = (0,50,100);
+var
+  Bars, Picture: TFrame;
+  RedBar, BlueBar, RiceCake, TableShadow: TPIXEL_RGBA;
+  Index: Integer;
+  Contrast: array[0..2] of Integer;
+begin
+  Require((SizeOf(TPIXEL_RGBA)=4) and (NativeUInt(@@Video.SetImageData)-NativeUInt(@Video)=24),
+    'Win64 set_image_data ABI');
+  try
+    Track('周囲の明るさ')^.Value := 0;
+    Bars := Render(2,65);
+    RedBar := Bars.AtOffset(272,0);
+    BlueBar := Bars.AtOffset(400,0);
+    Require((RedBar.R=$BE) and (RedBar.G=$43) and (RedBar.B=$43) and (RedBar.A=255) and
+      (BlueBar.R=$44) and (BlueBar.G=$48) and (BlueBar.B=$BA) and (BlueBar.A=255),
+      'set_image_data receives the original opaque red and blue test bars in RGBA order');
+    for Index := Low(Levels) to High(Levels) do
+    begin
+      Track('周囲の明るさ')^.Value := Levels[Index];
+      Picture := Render(31,65);
+      RiceCake := Picture.AtOffset(0,48);
+      TableShadow := Picture.AtOffset(0,254);
+      Contrast[Index] := Integer(RiceCake.G)-TableShadow.G;
+      if PreviewDir<>'' then
+        SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+Format('season-ambient-%d.bmp',[Levels[Index]]),
+          Picture);
+    end;
+    Require((Contrast[1]>0.92*Contrast[0]) and (Contrast[1]>Contrast[2]+20),
+      'Seasonal program preserves contrast at medium ambient and dims in strong light');
+    Writeln(Format('Seasonal green-channel contrast at ambient 0/50/100: %d / %d / %d',
+      [Contrast[0],Contrast[1],Contrast[2]]));
+  finally
+    Track('周囲の明るさ')^.Value := 50;
+  end;
+end;
+
+procedure CheckBroadcastLoops;
+const
+  LoopFrames = 360; // 30 fps で 12 秒
+var
+  Channel: Integer;
+  Initial, Inside: string;
+begin
+  for Channel := 31 to 51 do
+  begin
+    Initial := Render(Channel,0).Digest;
+    Inside := Render(Channel,113).Digest;
+    Require((Initial<>Inside) and (Initial=Render(Channel,LoopFrames).Digest) and
+      (Inside=Render(Channel,2*LoopFrames+113).Digest),
+      'Broadcast loop mismatch on channel '+IntToStr(Channel));
+  end;
+  Scene.Rate := 1;
+  try
+    for Channel := 31 to 51 do
+      Require(Render(Channel,1000000000).Center.A=255,
+        'Broadcast fails at the upper time bound on channel '+IntToStr(Channel));
+  finally
+    Scene.Rate := 30;
+  end;
+end;
+
+procedure CheckMarathonFootwork(const PreviewDir: string);
+var
+  First, Later: TFrame;
+  Index: Integer;
+
+  function ShoeCenterX(const Frame: TFrame): Double;
+  var
+    X,Y,Total,Count: Integer;
+    P: TPIXEL_RGBA;
+  begin
+    Total := 0;
+    Count := 0;
+    // 先頭の走者の足元。中央基準の座標に変換して明るい靴を拾う。
+    for Y := 401 to 407 do
+      for X := 505 to 615 do
+      begin
+        P := Frame.AtOffset(X-480,Y-270);
+        if (P.R>155) and (P.G>150) and (P.B>135) then
+        begin
+          Inc(Total,X);
+          Inc(Count);
+        end;
+      end;
+    Require(Count>16,'Marathon shoe is missing at ground level');
+    Result := Total/Count;
+  end;
+
+begin
+  First := Render(51,0);
+  Later := Render(51,2);
+  Require(ShoeCenterX(First)-ShoeCenterX(Later)>15,
+    'Marathon shoe must travel backward during ground contact');
+  if PreviewDir<>'' then
+    for Index := 0 to 7 do
+      SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+Format('marathon-stride-%d.bmp',[Index]),
+        Render(51,Index*2));
+end;
+
+procedure CheckHalloweenGlow(const PreviewDir: string);
+var
+  Bright,Dimmed: TFrame;
+  EyeOn,EyeLow: TPIXEL_RGBA;
+begin
+  Bright := Render(45,30);
+  Dimmed := Render(45,90);
+  // 手前のかぼちゃの右目にあたる番組面の位置。
+  EyeOn := Bright.AtOffset(568-480,334-270);
+  EyeLow := Dimmed.AtOffset(568-480,334-270);
+  Require((EyeOn.G>180) and (Integer(EyeOn.G)-EyeLow.G>45),
+    'Halloween pumpkin eye must glow brightly and fade');
+  if PreviewDir<>'' then
+  begin
+    SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+'halloween-glow.bmp',Bright);
+    SavePreview(IncludeTrailingPathDelimiter(PreviewDir)+'halloween-dimmed.bmp',Dimmed);
+  end;
+end;
+
 procedure Run;
 var
   LibraryHandle: HMODULE;
@@ -580,6 +710,10 @@ begin
       CheckGeometry(PreviewDir);
       CheckCabinets(PreviewDir);
       CheckGameFrames;
+      CheckImageOutput(PreviewDir);
+      CheckBroadcastLoops;
+      CheckMarathonFootwork(PreviewDir);
+      CheckHalloweenGlow(PreviewDir);
       Video.Edit := @Edit;
       CheckTimeline;
     finally
